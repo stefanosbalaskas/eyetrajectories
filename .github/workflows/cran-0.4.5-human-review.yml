@@ -86,50 +86,82 @@ jobs:
           use-public-rspm: true
       - uses: r-lib/actions/setup-pandoc@v2
       - uses: r-lib/actions/setup-tinytex@v2
-      - name: Provision gettext headers for macOS R-devel source dependencies
+      - name: Provision and validate macOS R-devel source-build prerequisites
         if: runner.os == 'macOS' && matrix.r == 'devel'
         shell: bash
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
         run: |
           set -euo pipefail
-          if ! brew list --versions gettext >/dev/null 2>&1; then
-            brew install gettext
+          # R-devel has no matching CRAN macOS binary repository yet.
+          # Make source-build prerequisites available without changing
+          # R package dependencies or the other five matrix environments.
+          formulas=(gettext gmp openssl@3 curl libxml2 pkgconf cmake)
+          missing=()
+          for formula in "${formulas[@]}"; do
+            if ! brew list --versions "$formula" >/dev/null 2>&1; then
+              missing+=("$formula")
+            fi
+          done
+          if (( ${#missing[@]} )); then
+            brew install "${missing[@]}"
           fi
-          if ! brew list --versions gmp >/dev/null 2>&1; then
-            brew install gmp
-          fi
-          gmp_prefix="$(brew --prefix gmp)"
-          test -f "$gmp_prefix/include/gmp.h"
-          test -f "$gmp_prefix/lib/libgmp.dylib"
-          prefix="$(brew --prefix gettext)"
-          test -f "$prefix/include/libintl.h"
-          test -f "$prefix/lib/libintl.dylib"
-          # Preserve any existing R user compiler settings. These flags are
-          # restricted to the failing macOS R-devel CI environment.
+          brew_root="$(brew --prefix)"
+          include_dirs=("$brew_root/include")
+          lib_dirs=("$brew_root/lib")
+          pc_dirs=("$brew_root/lib/pkgconfig" "$brew_root/share/pkgconfig")
+          for formula in "${formulas[@]}"; do
+            prefix="$(brew --prefix "$formula")"
+            if [[ -d "$prefix/include" ]]; then include_dirs+=("$prefix/include"); fi
+            if [[ -d "$prefix/lib" ]]; then lib_dirs+=("$prefix/lib"); fi
+            if [[ -d "$prefix/lib/pkgconfig" ]]; then pc_dirs+=("$prefix/lib/pkgconfig"); fi
+            if [[ -d "$prefix/share/pkgconfig" ]]; then pc_dirs+=("$prefix/share/pkgconfig"); fi
+          done
           makevars="$HOME/.R/Makevars"
           mkdir -p "$(dirname "$makevars")"
-          printf '\nCPPFLAGS += -I%s/include\nLDFLAGS += -L%s/lib\n' "$prefix" "$prefix" >> "$makevars"
-          printf 'R_MAKEVARS_USER=%s\n' "$makevars" >> "$GITHUB_ENV"
-          printf 'CPATH=%s/include%s\n' "$prefix" "${CPATH:+:$CPATH}" >> "$GITHUB_ENV"
-          printf 'LIBRARY_PATH=%s/lib%s\n' "$prefix" "${LIBRARY_PATH:+:$LIBRARY_PATH}" >> "$GITHUB_ENV"
-          printf '\nCPPFLAGS += -I%s/include\nLDFLAGS += -L%s/lib\n' "$gmp_prefix" "$gmp_prefix" >> "$makevars"
-          printf 'CPATH=%s/include:%s/include%s\n' "$gmp_prefix" "$prefix" "${CPATH:+:$CPATH}" >> "$GITHUB_ENV"
-          printf 'LIBRARY_PATH=%s/lib:%s/lib%s\n' "$gmp_prefix" "$prefix" "${LIBRARY_PATH:+:$LIBRARY_PATH}" >> "$GITHUB_ENV"
-          printf 'PKG_CONFIG_PATH=%s/lib/pkgconfig:%s/lib/pkgconfig%s\n' "$gmp_prefix" "$prefix" "${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}" >> "$GITHUB_ENV"
-          printf 'CPPFLAGS=-I%s/include -I%s/include %s\n' "$gmp_prefix" "$prefix" "${CPPFLAGS:-}" >> "$GITHUB_ENV"
-          printf 'LDFLAGS=-L%s/lib -L%s/lib %s\n' "$gmp_prefix" "$prefix" "${LDFLAGS:-}" >> "$GITHUB_ENV"
+          cflags=""
+          ldflags=""
+          for dir in "${include_dirs[@]}"; do cflags="$cflags -I$dir"; done
+          for dir in "${lib_dirs[@]}"; do ldflags="$ldflags -L$dir"; done
+          printf '\nCPPFLAGS +=%s\nLDFLAGS +=%s\n' "$cflags" "$ldflags" >> "$makevars"
+          include_path="$(IFS=:; echo "${include_dirs[*]}")"
+          lib_path="$(IFS=:; echo "${lib_dirs[*]}")"
+          pc_path="$(IFS=:; echo "${pc_dirs[*]}")"
           export R_MAKEVARS_USER="$makevars"
-          export CPATH="$prefix/include${CPATH:+:$CPATH}"
-          export LIBRARY_PATH="$prefix/lib${LIBRARY_PATH:+:$LIBRARY_PATH}"
+          export CPATH="$include_path${CPATH:+:$CPATH}"
+          export LIBRARY_PATH="$lib_path${LIBRARY_PATH:+:$LIBRARY_PATH}"
+          export PKG_CONFIG_PATH="$pc_path${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+          export CPPFLAGS="$cflags ${CPPFLAGS:-}"
+          export LDFLAGS="$ldflags ${LDFLAGS:-}"
+          for key in R_MAKEVARS_USER CPATH LIBRARY_PATH PKG_CONFIG_PATH CPPFLAGS LDFLAGS; do
+            printf '%s=%s\n' "$key" "${!key}" >> "$GITHUB_ENV"
+          done
+          # Explicit compile-and-link smoke tests for both observed failures.
+          gettext_prefix="$(brew --prefix gettext)"
+          gmp_prefix="$(brew --prefix gmp)"
+          test -f "$gettext_prefix/include/libintl.h"
+          test -f "$gettext_prefix/lib/libintl.dylib"
+          test -f "$gmp_prefix/include/gmp.h"
+          test -f "$gmp_prefix/lib/libgmp.dylib"
           probe="$(mktemp -d)"
           cd "$probe"
-          printf '#include <libintl.h>\nvoid gettext_header_probe(void) {}\n' > gettext_probe.c
-          R CMD SHLIB gettext_probe.c
-          test -f gettext_probe.so
-          echo "GETTEXT_HEADER_COMPILE_PASS"
-          printf '#include <gmp.h>\nvoid gmp_header_probe(void) { mpz_t x; mpz_init(x); mpz_clear(x); }\n' > gmp_probe.c
-          PKG_LIBS="-L$gmp_prefix/lib -lgmp" R CMD SHLIB gmp_probe.c
-          test -f gmp_probe.so
-          echo "GMP_HEADER_LINK_PASS"
+          cat > source_deps_probe.c <<'EOF'
+          #include <libintl.h>
+          #include <gmp.h>
+          int main(void) {
+            mpz_t x;
+            mpz_init_set_ui(x, 42);
+            mpz_clear(x);
+            return gettext("probe") == 0;
+          }
+          EOF
+          clang $CPPFLAGS source_deps_probe.c $LDFLAGS -lintl -lgmp -o source_deps_probe
+          ./source_deps_probe
+          printf '#include <libintl.h>\n#include <gmp.h>\nvoid r_header_probe(void) {}\n' > r_header_probe.c
+          R CMD SHLIB r_header_probe.c
+          test -f r_header_probe.so
+          pkg-config --exists openssl libcurl libxml-2.0
+          echo "MACOS_SOURCE_DEPENDENCIES_COMPILE_LINK_PASS"
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
           extra-packages: any::rcmdcheck, any::digest, any::tinytex
