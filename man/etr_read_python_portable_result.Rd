@@ -75,9 +75,19 @@ one-to-one general contract equivalence or scientific inference
 qualification.
 }
 \examples{
-\dontrun{
-# Requires a previously exported trusted Python 1.2 portable bundle:
-snapshot <- etr_read_python_portable_result("path/to/portable_export")
-str(snapshot$payload)
+if (requireNamespace("jsonlite", quietly = TRUE) &&
+    requireNamespace("digest", quietly = TRUE) &&
+    requireNamespace("zip", quietly = TRUE)) {
+  # Create a small portable bundle in R; no Python or external files needed.
+  values <- array(seq_len(24L) / 7, c(2L, 6L, 2L))
+  x <- etr_trajectory_set(seq(0, 1, length.out = 6L), values,
+                          c("A", "B"), c("x", "y"))
+  dest <- tempfile("portable_example_")
+  tryCatch({
+    etr_export_python_portable_result(x, dest)
+    snapshot <- etr_read_python_portable_result(dest)
+    stopifnot(isTRUE(all.equal(snapshot$payload$values, x$values)))
+    str(snapshot$payload$values)
+  }, finally = unlink(dest, recursive = TRUE))
 }
 }

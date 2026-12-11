@@ -5,6 +5,9 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: cran-045-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   audit-and-build:
     runs-on: ubuntu-24.04
