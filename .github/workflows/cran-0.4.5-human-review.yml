@@ -94,6 +94,12 @@ jobs:
           if ! brew list --versions gettext >/dev/null 2>&1; then
             brew install gettext
           fi
+          if ! brew list --versions gmp >/dev/null 2>&1; then
+            brew install gmp
+          fi
+          gmp_prefix="$(brew --prefix gmp)"
+          test -f "$gmp_prefix/include/gmp.h"
+          test -f "$gmp_prefix/lib/libgmp.dylib"
           prefix="$(brew --prefix gettext)"
           test -f "$prefix/include/libintl.h"
           test -f "$prefix/lib/libintl.dylib"
@@ -105,6 +111,12 @@ jobs:
           printf 'R_MAKEVARS_USER=%s\n' "$makevars" >> "$GITHUB_ENV"
           printf 'CPATH=%s/include%s\n' "$prefix" "${CPATH:+:$CPATH}" >> "$GITHUB_ENV"
           printf 'LIBRARY_PATH=%s/lib%s\n' "$prefix" "${LIBRARY_PATH:+:$LIBRARY_PATH}" >> "$GITHUB_ENV"
+          printf '\nCPPFLAGS += -I%s/include\nLDFLAGS += -L%s/lib\n' "$gmp_prefix" "$gmp_prefix" >> "$makevars"
+          printf 'CPATH=%s/include:%s/include%s\n' "$gmp_prefix" "$prefix" "${CPATH:+:$CPATH}" >> "$GITHUB_ENV"
+          printf 'LIBRARY_PATH=%s/lib:%s/lib%s\n' "$gmp_prefix" "$prefix" "${LIBRARY_PATH:+:$LIBRARY_PATH}" >> "$GITHUB_ENV"
+          printf 'PKG_CONFIG_PATH=%s/lib/pkgconfig:%s/lib/pkgconfig%s\n' "$gmp_prefix" "$prefix" "${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}" >> "$GITHUB_ENV"
+          printf 'CPPFLAGS=-I%s/include -I%s/include %s\n' "$gmp_prefix" "$prefix" "${CPPFLAGS:-}" >> "$GITHUB_ENV"
+          printf 'LDFLAGS=-L%s/lib -L%s/lib %s\n' "$gmp_prefix" "$prefix" "${LDFLAGS:-}" >> "$GITHUB_ENV"
           export R_MAKEVARS_USER="$makevars"
           export CPATH="$prefix/include${CPATH:+:$CPATH}"
           export LIBRARY_PATH="$prefix/lib${LIBRARY_PATH:+:$LIBRARY_PATH}"
@@ -114,6 +126,10 @@ jobs:
           R CMD SHLIB gettext_probe.c
           test -f gettext_probe.so
           echo "GETTEXT_HEADER_COMPILE_PASS"
+          printf '#include <gmp.h>\nvoid gmp_header_probe(void) { mpz_t x; mpz_init(x); mpz_clear(x); }\n' > gmp_probe.c
+          PKG_LIBS="-L$gmp_prefix/lib -lgmp" R CMD SHLIB gmp_probe.c
+          test -f gmp_probe.so
+          echo "GMP_HEADER_LINK_PASS"
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
           extra-packages: any::rcmdcheck, any::digest, any::tinytex
