@@ -43,8 +43,9 @@ jobs:
           stopifnot(basename(tar)=="eyetrajectories_0.4.5.tar.gz")
           files <- utils::untar(tar,list=TRUE)
           stopifnot(!any(grepl("(^|/)(benchmarks|scripts|docs)(/|$)",files)))
-          writeLines(paste(digest::digest(file=tar,algo="sha256"),basename(tar)),
-                     file.path(dest,"SHA256.txt"))
+          sha <- digest::digest(file=tar,algo="sha256")
+          writeLines(paste(sha,basename(tar)),file.path(dest,"SHA256.txt"))
+          cat("SOURCE_TARBALL_SHA256:",sha,"\n")
       - name: Commit only successfully audited documentation to correction branch
         if: github.ref == 'refs/heads/release/0.4.5-cran-review-20261211'
         shell: bash
@@ -85,6 +86,34 @@ jobs:
           use-public-rspm: true
       - uses: r-lib/actions/setup-pandoc@v2
       - uses: r-lib/actions/setup-tinytex@v2
+      - name: Provision gettext headers for macOS R-devel source dependencies
+        if: runner.os == 'macOS' && matrix.r == 'devel'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! brew list --versions gettext >/dev/null 2>&1; then
+            brew install gettext
+          fi
+          prefix="$(brew --prefix gettext)"
+          test -f "$prefix/include/libintl.h"
+          test -f "$prefix/lib/libintl.dylib"
+          # Preserve any existing R user compiler settings. These flags are
+          # restricted to the failing macOS R-devel CI environment.
+          makevars="$HOME/.R/Makevars"
+          mkdir -p "$(dirname "$makevars")"
+          printf '\nCPPFLAGS += -I%s/include\nLDFLAGS += -L%s/lib\n' "$prefix" "$prefix" >> "$makevars"
+          printf 'R_MAKEVARS_USER=%s\n' "$makevars" >> "$GITHUB_ENV"
+          printf 'CPATH=%s/include%s\n' "$prefix" "${CPATH:+:$CPATH}" >> "$GITHUB_ENV"
+          printf 'LIBRARY_PATH=%s/lib%s\n' "$prefix" "${LIBRARY_PATH:+:$LIBRARY_PATH}" >> "$GITHUB_ENV"
+          export R_MAKEVARS_USER="$makevars"
+          export CPATH="$prefix/include${CPATH:+:$CPATH}"
+          export LIBRARY_PATH="$prefix/lib${LIBRARY_PATH:+:$LIBRARY_PATH}"
+          probe="$(mktemp -d)"
+          cd "$probe"
+          printf '#include <libintl.h>\nvoid gettext_header_probe(void) {}\n' > gettext_probe.c
+          R CMD SHLIB gettext_probe.c
+          test -f gettext_probe.so
+          echo "GETTEXT_HEADER_COMPILE_PASS"
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
           extra-packages: any::rcmdcheck, any::digest, any::tinytex
@@ -106,6 +135,8 @@ jobs:
           tar <- file.path(src,"eyetrajectories_0.4.5.tar.gz")
           expected <- strsplit(readLines(file.path(src,"SHA256.txt"))[1]," +")[[1]][1]
           stopifnot(identical(expected,digest::digest(file=tar,algo="sha256")))
+          cat("VERIFIED_SOURCE_TARBALL_SHA256:",expected,"\n")
+          cat("VERIFIED_SOURCE_COMMIT:",readLines(file.path(src,"source-commit.txt")),"\n")
           dest <- file.path(Sys.getenv("RUNNER_TEMP"),"cran045-check")
           dir.create(dest,recursive=TRUE)
           writeLines(c(expected,readLines(file.path(src,"source-commit.txt"))),
