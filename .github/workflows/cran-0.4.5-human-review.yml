@@ -1,0 +1,121 @@
+name: 0.4.5 CRAN human-review corrections
+on:
+  push:
+    branches: ['release/0.4.5-cran-review-20261211']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit-and-build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: write
+    env:
+      RETICULATE_PYTHON: 'NA'
+      ET_RUN_PYTHON_TESTS: 'false'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          extra-packages: any::pkgbuild, any::digest
+          needs: check
+      - name: Install source and audit all Rd examples
+        shell: bash
+        run: |
+          R CMD INSTALL .
+          mkdir -p "$RUNNER_TEMP/cran045-evidence"
+          Rscript --vanilla scripts/audit_cran_045_examples.R "$RUNNER_TEMP/cran045-evidence"
+          git diff --check
+          git diff --binary -- man > "$RUNNER_TEMP/cran045-evidence/documentation.patch"
+          git diff --exit-code HEAD -- R src tests NAMESPACE DESCRIPTION
+      - name: Build exact corrected archive
+        shell: Rscript {0}
+        run: |
+          dest <- file.path(Sys.getenv("RUNNER_TEMP"),"cran045-evidence")
+          tar <- pkgbuild::build(path=".",dest_path=dest,vignettes=FALSE,manual=FALSE)
+          stopifnot(basename(tar)=="eyetrajectories_0.4.5.tar.gz")
+          files <- utils::untar(tar,list=TRUE)
+          stopifnot(!any(grepl("(^|/)(benchmarks|scripts|docs)(/|$)",files)))
+          writeLines(paste(digest::digest(file=tar,algo="sha256"),basename(tar)),
+                     file.path(dest,"SHA256.txt"))
+      - name: Commit only successfully audited documentation to correction branch
+        if: github.ref == 'refs/heads/release/0.4.5-cran-review-20261211'
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add man
+          if ! git diff --cached --quiet; then
+            git commit -m "CRAN: apply runtime-audited Rd example corrections"
+            git push origin HEAD:refs/heads/release/0.4.5-cran-review-20261211
+          fi
+          git rev-parse HEAD > "$RUNNER_TEMP/cran045-evidence/source-commit.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cran045-example-audit-and-source
+          path: ${{ runner.temp }}/cran045-evidence/
+          retention-days: 60
+          if-no-files-found: warn
+  exact-archive-check:
+    needs: audit-and-build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest, macos-latest]
+        r: ['release', 'devel']
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 80
+    env:
+      RETICULATE_PYTHON: 'NA'
+      ET_RUN_PYTHON_TESTS: 'false'
+      _R_CHECK_FORCE_SUGGESTS_: 'false'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: ${{ matrix.r }}
+          use-public-rspm: true
+      - uses: r-lib/actions/setup-pandoc@v2
+      - uses: r-lib/actions/setup-tinytex@v2
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          extra-packages: any::rcmdcheck, any::digest, any::tinytex
+          needs: check
+      - name: Prepare manual toolchain
+        shell: Rscript {0}
+        run: |
+          tinytex::tlmgr_install(c("courier","times","helvetic"))
+          if (!nzchar(Sys.which("makeindex"))) tinytex::tlmgr_install("makeindex")
+          stopifnot(nzchar(Sys.which("pdflatex")),nzchar(Sys.which("makeindex")))
+      - uses: actions/download-artifact@v4
+        with:
+          name: cran045-example-audit-and-source
+          path: ${{ runner.temp }}/cran045-source
+      - name: Verify identical source and run full CRAN check
+        shell: Rscript {0}
+        run: |
+          src <- file.path(Sys.getenv("RUNNER_TEMP"),"cran045-source")
+          tar <- file.path(src,"eyetrajectories_0.4.5.tar.gz")
+          expected <- strsplit(readLines(file.path(src,"SHA256.txt"))[1]," +")[[1]][1]
+          stopifnot(identical(expected,digest::digest(file=tar,algo="sha256")))
+          dest <- file.path(Sys.getenv("RUNNER_TEMP"),"cran045-check")
+          dir.create(dest,recursive=TRUE)
+          writeLines(c(expected,readLines(file.path(src,"source-commit.txt"))),
+                     file.path(dest,"source-identity.txt"))
+          result <- rcmdcheck::rcmdcheck(tar,args="--as-cran",check_dir=file.path(dest,"check"),
+                                        error_on="never",quiet=FALSE)
+          writeLines(c(capture.output(print(result)),capture.output(sessionInfo())),
+                     file.path(dest,"qualification.txt"))
+          stopifnot(length(result$errors)==0L,length(result$warnings)==0L)
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cran045-check-${{ matrix.os }}-${{ matrix.r }}
+          path: ${{ runner.temp }}/cran045-check/
+          retention-days: 60
+          if-no-files-found: warn

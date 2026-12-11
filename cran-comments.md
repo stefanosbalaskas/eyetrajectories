@@ -1,3 +1,11 @@
+## eyetrajectories 0.4.5 — CRAN human-review corrections (2026-12-11)
+
+Candidate derived from the exact 0.4.4 source commit 4869d8c8ab24b273365559c8e6e3b670407bbc87, not development main. DESCRIPTION removes redundant R tools wording, quotes software names, and includes DOI-formatted methodological references. An explicit runtime audit of all 199 Rd topics is required; native example wrappers are removed for fast examples or changed to donttest for executable longer examples. External Python examples retain justified dontrun only. See CI audit CSV and check logs; completion is not claimed until those gates pass.
+
+Relative to the 0.4.3 submitted source, this candidate also inherits the previously qualified native common-grid L2 distance optimization. No further statistical or scientific implementation changes are made for these documentation corrections. Full exact-archive checks across six R/OS environments are required. Inspect all notes before submission. No CRAN submission or release has been performed.
+
+---
+
 ## eyetrajectories 0.4.4 — versioned release candidate, not yet submitted
 
 This candidate is derived from the published v0.4.3 GitHub tag (`20e6db830d480b55456c2acf85e5fdb12cfa398f`). The optimization changes the strict native-R `etr_pairwise_l2()` path while retaining the published API, the original scalar boundary mode, and a numerically safe fallback. No changes from the divergent development `main` are incorporated.

@@ -1,3 +1,11 @@
+# eyetrajectories 0.4.5 (CRAN human-review correction candidate; not submitted)
+
+- Removes redundant wording from DESCRIPTION and quotes external software names.
+- Adds five DOI-linked methodological background references.
+- Audits all Rd example wrappers against actual execution, retaining justified external-software exceptions.
+- Inherits the isolated 0.4.4 native L2 optimization; no further numerical algorithm changes.
+- Release remains gated on exact-source checks and review of all notes.
+
 # eyetrajectories 0.4.4 (release candidate; NOT yet published)
 
 ## Native R trajectory distance optimization
