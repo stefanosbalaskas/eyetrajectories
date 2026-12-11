@@ -161,6 +161,27 @@ jobs:
           R CMD SHLIB r_header_probe.c
           test -f r_header_probe.so
           pkg-config --exists openssl libcurl libxml-2.0
+          # R-devel's flang needs its matching intrinsic module search path.
+          fc="$(R CMD config FC)"
+          fc_bin="${fc%% *}"
+          fc_root="$(dirname "$(dirname "$fc_bin")")"
+          module="$(find "$fc_root" -iname iso_fortran_env.mod -print -quit)"
+          if [[ -z "$module" ]]; then
+            echo "R-devel flang intrinsic module missing from $fc_root" >&2
+            exit 1
+          fi
+          moddir="$(dirname "$module")"
+          printf '\nFFLAGS += -I%s\nFCFLAGS += -I%s\n' "$moddir" "$moddir" >> "$makevars"
+          cat > fortran_probe.f90 <<'EOF'
+          subroutine fortran_probe(x)
+            use, intrinsic :: iso_fortran_env, only: real64
+            real(real64), intent(out) :: x
+            x = 42.0_real64
+          end subroutine
+          EOF
+          R CMD SHLIB fortran_probe.f90
+          test -f fortran_probe.so
+          echo "MACOS_FORTRAN_INTRINSIC_MODULE_PASS"
           echo "MACOS_SOURCE_DEPENDENCIES_COMPILE_LINK_PASS"
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
