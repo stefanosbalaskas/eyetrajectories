@@ -171,7 +171,8 @@ jobs:
             exit 1
           fi
           moddir="$(dirname "$module")"
-          printf '\nFFLAGS += -I%s\nFCFLAGS += -I%s\n' "$moddir" "$moddir" >> "$makevars"
+          # Flang distinguishes intrinsic module lookup from ordinary -I paths.
+          printf '\nFFLAGS += -fintrinsic-modules-path %s -I%s\nFCFLAGS += -fintrinsic-modules-path %s -I%s\n' "$moddir" "$moddir" "$moddir" "$moddir" >> "$makevars"
           cat > fortran_probe.f90 <<'EOF'
           subroutine fortran_probe(x)
             use, intrinsic :: iso_fortran_env, only: real64
