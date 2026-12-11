@@ -94,7 +94,7 @@ for (p in files) {
   count_run <- sum(before=="\\dontrun")
   count_test <- sum(before=="\\donttest")
   b <- read_raw(p); proposed <- b; elapsed <- c(NA_real_,NA_real_)
-  action <- "no_wrappers"
+  action <- "no_examples"
   reason <- ""
   if (length(nodes)) {
     if (name %in% external) {
@@ -103,11 +103,10 @@ for (p in files) {
       stopifnot(all(before=="\\dontrun"))
       action <- "external_python_dontrun"
       reason <- "Requires separately installed Python and eyetrajectoriespy."
-      s <- rawToChar(b)
-      s <- sub("\\dontrun{",paste0("# ",reason,"\n\\dontrun{"),s,fixed=TRUE)
+      stopifnot(grepl("Requires a working Python installation with the eyetrajectoriespy package.",
+                      rawToChar(b),fixed=TRUE))
       if (name=="et_plotting.Rd")
-        s <- sub('"paths.png"','tempfile(fileext = ".png")',s,fixed=TRUE)
-      proposed <- charToRaw(s)
+        stopifnot(grepl('tempfile(fileext = ".png")',rawToChar(b),fixed=TRUE))
     } else {
       candidate <- tempfile(fileext=".Rd")
       write_raw(candidate, edit(b,nodes,"unwrap"))
@@ -129,6 +128,20 @@ for (p in files) {
         reason <- "Executable; retained long-example wrapper or conservative timing margin."
       }
       unlink(candidate)
+    }
+  } else if (length(collect(rd,"\\examples"))) {
+    ex <- file.path(out,paste0(name,".R"))
+    tools::Rd2ex(rd,out=ex,commentDontrun=TRUE,commentDonttest=FALSE)
+    elapsed <- vapply(1:2,function(i) run_one(ex,name,i),numeric(1))
+    if (any(!is.finite(elapsed))) {
+      action <- "BLOCKED"
+      reason <- "Previously unwrapped example failed or timed out."
+    } else if (max(elapsed)>=5) {
+      action <- "BLOCKED"
+      reason <- "Previously unwrapped example takes >=5 seconds; reduce to a toy example."
+    } else {
+      action <- "unwrapped_pass"
+      reason <- "Previously unwrapped executable topic passed twice."
     }
   }
   if (!identical(b,proposed)) {

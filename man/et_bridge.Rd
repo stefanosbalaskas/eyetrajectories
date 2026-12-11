@@ -33,6 +33,7 @@ Python objects that are not representable as ordinary R objects remain
 Python proxies. Loading the R package does not initialize Python.
 }
 \examples{
+# Requires a working Python installation with the eyetrajectoriespy package.
 \dontrun{
 library(eyetrajectories)
 et_python_version()

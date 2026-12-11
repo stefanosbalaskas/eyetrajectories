@@ -20,6 +20,7 @@ through \code{et_call(name, ..., .namespace = "workflows")}.
 The R bridge does not claim independent scientific qualification.
 }
 \examples{
+# Requires a working Python installation with the eyetrajectoriespy package.
 \dontrun{
 gaze <- et_simulate_planar()
 workflow <- et_run_fpca_workflow(gaze, scaling = "dimension_sd")

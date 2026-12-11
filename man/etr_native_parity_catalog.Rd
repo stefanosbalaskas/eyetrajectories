@@ -35,7 +35,6 @@ The existing \code{etpy_catalog()} is the source of frozen Python exports.
 z <- etr_native_parity_catalog()
 stopifnot(nrow(z) == 508L)
 table(z$status)
-\dontrun{
-  etr_native_parity_catalog(require_complete = TRUE)
-}
+# This check is expected to signal an error until the port is complete.
+try(etr_native_parity_catalog(require_complete = TRUE))
 }

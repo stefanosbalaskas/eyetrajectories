@@ -28,9 +28,10 @@ Plotting functions return matplotlib Axes proxies, not native R plots.
 \code{et_save_plot()} invisibly returns the destination file name.
 }
 \examples{
+# Requires a working Python installation with the eyetrajectoriespy package.
 \dontrun{
 gaze <- et_simulate_planar()
 ax <- et_plot_planar(gaze)
-et_save_plot(ax, "paths.png")
+et_save_plot(ax, tempfile(fileext = ".png"))
 }
 }

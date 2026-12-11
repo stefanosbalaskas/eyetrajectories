@@ -31,6 +31,7 @@ et_explained_variance(fit, cumulative = FALSE)
 }
 \details{Inference and numerical guarantees come from the Python implementation.}
 \examples{
+# Requires a working Python installation with the eyetrajectoriespy package.
 \dontrun{
 gaze <- et_simulate_planar()
 fit <- et_fit_mfpca(gaze, scaling = "dimension_sd")

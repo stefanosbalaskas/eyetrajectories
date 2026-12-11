@@ -35,6 +35,7 @@ All curves must share a common time grid in \code{et_from_long()}.
 These are Python bridge functions, not independently implemented R methods.
 }
 \examples{
+# Requires a working Python installation with the eyetrajectoriespy package.
 \dontrun{
 gaze <- et_simulate_planar(n_participants = 5L, random_state = 7L)
 }
